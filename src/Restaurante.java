@@ -1,80 +1,47 @@
-import java.util.ArrayDeque;
-import java.util.Queue;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.Random;
 
 public class Restaurante {
-
+    // Cola bloqueante
     private final String nombre;
-    private final int CAPACIDAD;
     private final Random random = new Random();
-
-    private int ocupadas = 0;
-    private final Queue<Visitante> cola = new ArrayDeque<>();
+    private final int CAPACIDAD;
+    private final BlockingQueue<Integer> lugares;
 
     public Restaurante(String nombre, int capacidad) {
         this.nombre = nombre;
         this.CAPACIDAD = capacidad;
-    }
-
-    public boolean almorzar(Visitante v) throws InterruptedException {
-        Tiempo.informar(v + " Va a almorzar a " + nombre);
-        return comer(v, "almuerzo");
-    }
-
-    public boolean merendar(Visitante v) throws InterruptedException {
-        Tiempo.informar(v + " Va a merendar a " + nombre);
-        return comer(v, "merienda");
-    }
-
-    private boolean comer(Visitante v, String comida) throws InterruptedException {
-        if (!entrar(v))
-            return false;
-
-        try {
-            Tiempo.informar(v + " come " + comida + " en " + nombre + ".");
-            Tiempo.esperarMinutos(10 + random.nextInt(10));
-        } finally {
-            salir(v, comida);
+        this.lugares = new ArrayBlockingQueue<>(capacidad, true); // Se despiertan los hilos en orden
+        for (int i = 0; i < capacidad; i++) {
+            lugares.add(1);
         }
-        return true;
     }
 
-    private synchronized boolean entrar(Visitante v) throws InterruptedException {
-        if (!Tiempo.parqueAbierto()) {
-            return false;
+    public void notificarCierre() {
+        lugares.clear();
+        for (int i = 0; i < CAPACIDAD; i++) {
+            lugares.add(0);
         }
-        if (ocupadas < CAPACIDAD && cola.isEmpty()) {
-            ocupadas++;
-            Tiempo.informar(v + " entra a " + nombre + ".");
-            return true;
-        }
+    }
 
-        cola.add(v);
-        Tiempo.informar(v + " espera en la cola para entrar en " + nombre + ".");
-
-        while (!(cola.peek() == v && ocupadas < CAPACIDAD)) {
-            if (!Tiempo.parqueAbierto()) {
-                cola.remove(v);
-                System.out.println("cerro el parque mientras " + v + " esperaba en la cola");
-                return false;
+    public void comer(String comida) throws InterruptedException {
+        if (Reloj.parqueAbierto()) {
+            String v = Thread.currentThread().getName();
+            Reloj.informar(v + " espera en la cola para entrar en " + nombre + ".");
+            int permiso = lugares.take(); // bloquea si esta lleno
+            if (permiso > 0) {
+                Reloj.informar(v + " entra a " + comida + " en " + nombre + ".");
+                Reloj.esperarMinutos(10 + random.nextInt(10));
+                Reloj.informar(v + " terminó de " + comida + " en " + nombre + ".");
+            } else {
+                Reloj.informar("El parque cerro mientras " + v + " estaba haciendo la cola para entrar en " + nombre
+                        + " asi que se retiro");
             }
-            this.wait();
+            if (Reloj.actividadesAbiertas()) {
+                lugares.offer(permiso); // Libera el lugar, utilizo offer para que no largue una excepcion si la cola
+                                        // esta llena
+            }
         }
-
-        cola.poll();
-        ocupadas++;
-        Tiempo.informar(v + " entra a " + nombre + ".");
-        return true;
     }
-
-    private synchronized void salir(Visitante v, String comida) {
-        ocupadas--;
-        Tiempo.informar(v + " terminó " + comida + " en " + nombre + ".");
-        this.notifyAll();
-    }
-
-    public synchronized void notificarCierre() {
-        this.notifyAll();
-    }
-
 }

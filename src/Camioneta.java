@@ -1,74 +1,67 @@
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 
-public class Camioneta extends Thread {
-
+public class Camioneta {
+    // Locks
     private final Lock lockBolsos = new ReentrantLock(true);
     private final Condition hayBolsosPendientes = lockBolsos.newCondition();
     private final Condition hayBolsosParaRetrirar = lockBolsos.newCondition();
-    private final Random random = new Random();
     private final List<Integer> bolsosPendientes = new LinkedList<>();
     private final Set<Integer> bolsosParaRetirar = new HashSet<>();
-    private boolean terminar = false;
 
-    public Camioneta() {
-        super("Camioneta");
-    }
-
-    public int guardarBolso(Visitante v) {
-        int nroBolso = v.getId();
-
+    public boolean guardarBolso(String v, int nroBolso) {
+        // El visitante guarda su bolso
+        boolean guardado = false;
         lockBolsos.lock();
         try {
-            if (terminar) {
-                return -1;
+            if (Reloj.actividadesAbiertas()) {
+                bolsosPendientes.add(nroBolso);
+                Reloj.informar(v + " guarda su bolso N°" + nroBolso + ".");
+                hayBolsosPendientes.signalAll();
+                guardado = true;
             }
-            bolsosPendientes.add(nroBolso);
-            hayBolsosPendientes.signalAll();
-
         } finally {
             lockBolsos.unlock();
         }
-        Tiempo.informar(v + " guarda su bolso N°" + nroBolso + ".");
-        return nroBolso;
+        return guardado;
     }
 
-    public void retirarBolso(Visitante v, int nroBolso) throws InterruptedException {
+    public void retirarBolso(String v, int nroBolso) throws InterruptedException {
+        // El visitante retira su bolso
         lockBolsos.lock();
         try {
             while (!bolsosParaRetirar.contains(nroBolso)) {
                 hayBolsosParaRetrirar.await();
             }
             bolsosParaRetirar.remove(nroBolso);
-            Tiempo.informar(v + " retira su bolso N°" + nroBolso + ".");
+            Reloj.informar(v + " retira su bolso N°" + nroBolso + ".");
+
         } finally {
             lockBolsos.unlock();
         }
     }
 
     public List<Integer> retirarBolsosPendientes() throws InterruptedException {
+        // El chofer retira los bolsos pendientes para llevarselos
+        List<Integer> copia = null;
+        lockBolsos.lock();
         try {
-            lockBolsos.lock();
-            while (bolsosPendientes.isEmpty() && !terminar) {
+            while (bolsosPendientes.isEmpty() && Reloj.actividadesAbiertas()) {
                 hayBolsosPendientes.await();
             }
-            if (bolsosPendientes.isEmpty())
-                return null;
-
-            List<Integer> copia = new LinkedList<>(bolsosPendientes);
-            bolsosPendientes.clear();
-
-            return copia;
+            if (!bolsosPendientes.isEmpty()) {
+                copia = new LinkedList<>(bolsosPendientes);
+                bolsosPendientes.clear();
+            }
         } finally {
             lockBolsos.unlock();
         }
-
+        return copia;
     }
 
     public void depositarBolso(int nroBolso) {
@@ -94,45 +87,10 @@ public class Camioneta extends Thread {
     public void notificarCierre() {
         lockBolsos.lock();
         try {
-            terminar = true;
-            hayBolsosPendientes.signalAll();
+            hayBolsosPendientes.signal();
         } finally {
             lockBolsos.unlock();
         }
     }
 
-    private boolean terminado() {
-        lockBolsos.lock();
-        try {
-            return terminar;
-        } finally {
-            lockBolsos.unlock();
-        }
-    }
-
-    @Override
-    public void run() {
-        try {
-            while (true) {
-                if (cantidadBolsosPendientes() < 6 && !terminado()) {
-                    Tiempo.esperarMinutos(10);
-                }
-                List<Integer> bolsos = retirarBolsosPendientes();
-                if (bolsos == null)
-                    break;
-                Tiempo.informar("Camioneta lleva " + bolsos.size() + " bolsos.");
-                Tiempo.esperarMinutos(5 + random.nextInt(3));
-                for (int nro : bolsos) {
-                    depositarBolso(nro);
-                }
-                Tiempo.informar("La camioneta dejó los bolsos para que los retiren.");
-
-                if (!terminado())
-                    Tiempo.esperarMinutos(5 + random.nextInt(3));
-            }
-            System.out.println("Camioneta finalizo");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
 }

@@ -8,21 +8,24 @@ public class Visitante implements Runnable {
     private static int contadorVisitantes = 0;
 
     private final Random random = new Random();
-
     private final int id;
     private final ParqueECO_PCS parque;
     private final boolean esDeTour;
     private Colectivo colectivo;
-    private boolean almorzo;
-    private boolean merendo;
+    private List<Integer> actividadesDisponibles;
 
     public Visitante(ParqueECO_PCS parque) {
         this.id = incrementarId();
         this.parque = parque;
         this.esDeTour = false;
         this.colectivo = null;
-        this.almorzo = false;
-        this.merendo = false;
+        actividadesDisponibles = new ArrayList<>();
+        actividadesDisponibles.add(1);
+        actividadesDisponibles.add(2);
+        actividadesDisponibles.add(3);
+        actividadesDisponibles.add(4);
+        actividadesDisponibles.add(5);
+        actividadesDisponibles.add(6);
     }
 
     // Constructor para TOUR
@@ -31,8 +34,14 @@ public class Visitante implements Runnable {
         this.parque = parque;
         this.colectivo = colectivo;
         this.esDeTour = true;
-        this.almorzo = false;
-        this.merendo = false;
+        actividadesDisponibles = new ArrayList<>();
+        actividadesDisponibles.add(1);
+        actividadesDisponibles.add(2);
+        actividadesDisponibles.add(3);
+        actividadesDisponibles.add(4);
+        actividadesDisponibles.add(5);
+        actividadesDisponibles.add(6);
+
     }
 
     private static synchronized int incrementarId() {
@@ -48,75 +57,53 @@ public class Visitante implements Runnable {
     }
 
     @Override
-    public String toString() {
-        return "Visitante-" + id;
-    }
-
-    @Override
     public void run() {
         try {
             if (esDeTour) {
-                if (!colectivo.subirYEsperar(this)) {
-                    return;
-                }
+                colectivo.viajar();
             }
-            if (!parque.ingresar(this)) {
-                return; // no llegó a entrar (cerró el ingreso mientras esperaba el molinete)
+            if (parque.ingresar()) {
+                vidaEnElParque();
+                parque.salir();
             }
-            vidaEnElParque();
-            parque.salir(this);
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            Tiempo.informar("Visitante " + id + " interrumpido.");
+            Reloj.informar("Visitante " + id + " interrumpido.");
         }
     }
 
     private void vidaEnElParque() throws InterruptedException {
-        while (Tiempo.parqueAbierto()) {
-            if (random.nextInt(100) < PROB_IRSE) {
-                break; // el visitante decide irse del parque
-            }
-            TipoActividad elegida = elegirActividad();
+        while (Reloj.parqueAbierto() && random.nextInt(100) >= PROB_IRSE) {
+            int elegida = random.nextInt(actividadesDisponibles.size());
             realizarActividad(elegida);
-            Tiempo.esperarMinutos(10);
+            Reloj.esperarMinutos(10);
         }
 
     }
 
-    private TipoActividad elegirActividad() {
-        List<TipoActividad> disponibles = new ArrayList<>();
-        disponibles.add(TipoActividad.SHOP);
-        disponibles.add(TipoActividad.SNORKEL);
-        disponibles.add(TipoActividad.FARO_MIRADOR);
-        disponibles.add(TipoActividad.GOMONES);
-        if (!almorzo)
-            disponibles.add(TipoActividad.RESTAURANTE_ALMUERZO);
-        if (!merendo)
-            disponibles.add(TipoActividad.RESTAURANTE_MERIENDA);
-        return disponibles.get(random.nextInt(disponibles.size()));
-    }
-
-    private void realizarActividad(TipoActividad actividadElegida) throws InterruptedException {
+    private void realizarActividad(int actividadElegida) throws InterruptedException {
         switch (actividadElegida) {
-            case SHOP:
-                parque.getShop().realizarActividad(this);
+            case 1:
+                parque.irAlShop();
                 break;
-
-            case SNORKEL:
-                parque.getSnorkel().realizarActividad(this);
+            case 2:
+                parque.hacerSnorkel();
                 break;
-            case FARO_MIRADOR:
-                parque.getFaro().realizarActividad(this);
+            case 3:
+                parque.subirFaroMirador();
                 break;
-            case GOMONES:
-                parque.getGomones().realizarActividad(this);
+            case 4:
+                parque.hacerCarreraDeGomones(id);
                 break;
-            case RESTAURANTE_ALMUERZO: {
-                this.almorzo = parque.elegirRestaurante().almorzar(this);
+            case 5: {
+                parque.elegirRestaurante().comer("merendar");
+                actividadesDisponibles.remove(Integer.valueOf(5));
                 break;
             }
-            case RESTAURANTE_MERIENDA: {
-                this.merendo = parque.elegirRestaurante().merendar(this);
+            case 6: {
+                parque.elegirRestaurante().comer("alomorzar");
+                actividadesDisponibles.remove(Integer.valueOf(6));
                 break;
             }
         }

@@ -1,55 +1,69 @@
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
-import java.util.concurrent.Semaphore;
 
-public class Shop implements Actividad {
-
+public class Shop {
+    // Monitor
     private final Random random = new Random();
-    private final Semaphore cajas;
+    private final int CAJAS = 2;
+    private int cajasOcupadas = 0;
     private final Suvenir[] suvenires = {
-            new Suvenir("Remera ECO", 10),
-            new Suvenir("Llavero ECO", 10),
-            new Suvenir("Gorra ECO", 10)
+            new Suvenir("Remera ECO", 15),
+            new Suvenir("Llavero ECO", 15),
+            new Suvenir("Gorra ECO", 15)
     };
+    private final List<Integer> disponibles = new ArrayList<>();
 
     public Shop() {
-        cajas = new Semaphore(2, true);
-    }
-
-    public void comprar(Visitante visitante) throws InterruptedException {
-        int suvenirElegido = elegirConStock(visitante);
-        if (suvenirElegido < 0) {
-            Tiempo.informar(visitante + " encuentra el shop agotado y se retira.");
-            return;
-        }
-        cajas.acquire();
-        Tiempo.informar(
-                visitante + " paga en una de las cajas del shop (" + suvenires[suvenirElegido].getNombre() + ").");
-        Tiempo.esperarMinutos(1 + random.nextInt(3));
-        cajas.release();
-        Tiempo.informar(visitante + " compro " + suvenires[suvenirElegido].getNombre());
-    }
-
-    private synchronized int elegirConStock(Visitante v) {
-        List<Integer> disponibles = new ArrayList<>();
         for (int i = 0; i < suvenires.length; i++) {
-            if (suvenires[i].getStock() > 0)
-                disponibles.add(i);
+            disponibles.add(i);
         }
-        if (disponibles.isEmpty())
-            return -1;
-        int suvenirElegido = disponibles.get(random.nextInt(disponibles.size()));
-        suvenires[suvenirElegido].decrementarStock();
-        Tiempo.informar(v + " toma un " + suvenires[suvenirElegido].getNombre() + " (quedan "
-                + suvenires[suvenirElegido].getStock() + ").");
+    }
+
+    public void comprar(String v) throws InterruptedException {
+        Suvenir suvenirElegido = elegirConStock(v);
+        if (suvenirElegido != null) {
+            synchronized (this) {
+                while (cajasOcupadas >= CAJAS) {
+                    wait();
+                }
+                cajasOcupadas++;
+            }
+            Reloj.informar(
+                    v + " paga en una de las cajas del shop (" + suvenirElegido.getNombre()
+                            + ").");
+            Reloj.esperarMinutos(1 + random.nextInt(3));
+            Reloj.informar(v + " compro " + suvenirElegido.getNombre());
+            synchronized (this) {
+                cajasOcupadas--;
+                notify();
+            }
+        } else {
+            Reloj.informar(v + " encuentra el shop agotado y se retira.");
+        }
+    }
+
+    private synchronized Suvenir elegirConStock(String v) {
+        Suvenir suvenirElegido = null;
+        if (!disponibles.isEmpty()) {
+            int eleccion = disponibles.get(random.nextInt(disponibles.size()));
+            suvenirElegido = suvenires[eleccion];
+            suvenirElegido.decrementarStock();
+            Reloj.informar(v + " toma un " + suvenirElegido.getNombre() + " (quedan "
+                    + suvenirElegido.getStock() + ").");
+            if (suvenirElegido.getStock() <= 0) {
+                disponibles.remove(Integer.valueOf(eleccion));
+            }
+        }
         return suvenirElegido;
     }
 
-    @Override
-    public void realizarActividad(Visitante visitante) throws InterruptedException {
-        Tiempo.informar(visitante + " va a comprar al shop");
-        comprar(visitante);
+    public void realizarActividad() throws InterruptedException {
+        if (Reloj.parqueAbierto()) {
+            String v = Thread.currentThread().getName();
+            Reloj.informar(v + " va a comprar al shop");
+            comprar(v);
+        }
     }
 
 }

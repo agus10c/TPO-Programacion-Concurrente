@@ -2,18 +2,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.Random;
 
-public class Colectivo extends Thread {
-
+public class Colectivo {
+    // locks
     public static final int CAPACIDAD_MAXIMA = 25;
     private static final int TIEMPO_DE_ESPERA_MINUTOS = 20;
 
-    private final Random random = new Random();
-
     private final Lock lock = new ReentrantLock();
-    private final Condition hayLugar = lock.newCondition();
-    private final Condition llego = lock.newCondition();
+    private final Condition subir = lock.newCondition();
+    private final Condition bajar = lock.newCondition();
     private final Condition puedeViajar = lock.newCondition();
 
     private int cantPasajeros;
@@ -26,125 +23,93 @@ public class Colectivo extends Thread {
         this.sePuedeBajar = false;
     }
 
-    public boolean subirYEsperar(Visitante v) throws InterruptedException {
+    public void viajar() throws InterruptedException {
+        String v = Thread.currentThread().getName();
         lock.lock();
         try {
-            puedeViajar.signal();
-            while ((!sePuedeSubir || cantPasajeros >= CAPACIDAD_MAXIMA)
-                    && Tiempo.parqueAbierto()) {
-                hayLugar.await();
+            while ((!sePuedeSubir || cantPasajeros >= CAPACIDAD_MAXIMA) && Reloj.parqueAbierto()) {
+                subir.await(); // espera a poder subir al colectivo
             }
-            if (!Tiempo.parqueAbierto())
-                return false;
-            cantPasajeros++;
-            Tiempo.informar(v + " sube al colectivo de tour (" + cantPasajeros + "/" + CAPACIDAD_MAXIMA + ").");
+            if (Reloj.parqueAbierto()) {
+                cantPasajeros++;
+                Reloj.informar(v + " sube al colectivo de tour (" + cantPasajeros + "/" + CAPACIDAD_MAXIMA + ").");
+                puedeViajar.signal(); // avisa al conductor que llego un nuevo visitante
+                while (!sePuedeBajar && Reloj.parqueAbierto()) {
+                    bajar.await(); // espera a que llegue el colectivo a destino y poder bajarse
+                }
+                cantPasajeros--;
+                if (Reloj.parqueAbierto()) {
+                    Reloj.informar(v + " baja del colectivo de tour (" + cantPasajeros + "/" + CAPACIDAD_MAXIMA + ").");
+                }
+                puedeViajar.signal();
 
-            if (cantPasajeros == CAPACIDAD_MAXIMA) {
-                puedeViajar.signalAll();
             }
-
-            while (!sePuedeBajar && Tiempo.parqueAbierto()) {
-                llego.await();
-            }
-            if (!Tiempo.parqueAbierto())
-                return false;
-            cantPasajeros--;
-            Tiempo.informar(v + " baja del colectivo de tour (" + cantPasajeros + "/" + CAPACIDAD_MAXIMA + ").");
-
-            if (cantPasajeros == 0) {
-                puedeViajar.signalAll();
-            }
-            return true;
         } finally {
             lock.unlock();
         }
     }
 
-    private boolean esperarPasajeros() throws InterruptedException {
+    public boolean esperarPasajeros() throws InterruptedException {
+        boolean partio = false;
         lock.lock();
         try {
-            while (cantPasajeros == 0 && Tiempo.parqueAbierto()) {
+            while (cantPasajeros == 0 && Reloj.parqueAbierto()) {
                 puedeViajar.await();
             }
-            if (!Tiempo.parqueAbierto()) {
-                return false;
+            if (Reloj.parqueAbierto()) {
+                int inicio = Reloj.getCantMinutos();
+                while (cantPasajeros < CAPACIDAD_MAXIMA
+                        && (Reloj.getCantMinutos() - inicio) < TIEMPO_DE_ESPERA_MINUTOS
+                        && Reloj.parqueAbierto()) {
+                    puedeViajar.await(Reloj.convertirMinutos(1), TimeUnit.MILLISECONDS);
+                }
+                sePuedeSubir = false;
+                if (Reloj.parqueAbierto()) {
+                    Reloj.informar("Colectivo de tour parte con " + cantPasajeros + " pasajeros.");
+                    partio = true;
+                }
             }
-            int inicio = Tiempo.getCantMinutos();
-            while (cantPasajeros < CAPACIDAD_MAXIMA
-                    && (Tiempo.getCantMinutos() - inicio) < TIEMPO_DE_ESPERA_MINUTOS
-                    && Tiempo.parqueAbierto()) {
-                puedeViajar.await(Tiempo.convertirMinutos(1), TimeUnit.MILLISECONDS);
-            }
-            if (!Tiempo.parqueAbierto()) {
-                return false;
-            }
-            sePuedeSubir = false;
-            Tiempo.informar("Colectivo de tour parte con " + cantPasajeros + " pasajeros.");
-            return true;
+            return partio;
         } finally {
             lock.unlock();
         }
     }
 
-    private boolean llegar() throws InterruptedException {
-
-        Tiempo.informar("Colectivo tour llegó al parque.");
+    public void llegar() throws InterruptedException {
+        Reloj.informar("Colectivo tour llegó al parque.");
         lock.lock();
         try {
             sePuedeBajar = true;
 
-            llego.signalAll();
+            bajar.signalAll();
 
-            while (cantPasajeros > 0 && Tiempo.parqueAbierto()) {
+            while (cantPasajeros > 0) {
                 puedeViajar.await();
             }
-
-            if (!Tiempo.parqueAbierto())
-                return false;
-
             sePuedeBajar = false;
-            return true;
         } finally {
             lock.unlock();
         }
+    }
 
+    public void buscarPasajeros() {
+        if (Reloj.parqueAbierto()) {
+            Reloj.informar("Colectivo de tour volvio a buscar mas visitantes.");
+            lock.lock();
+            sePuedeSubir = true;
+            subir.signalAll();
+            lock.unlock();
+        }
     }
 
     public void notificarCierre() {
         lock.lock();
         try {
-            hayLugar.signalAll();
-            puedeViajar.signalAll();
-            llego.signalAll();
+            puedeViajar.signal();
+            subir.signalAll();
+            bajar.signalAll();
         } finally {
             lock.unlock();
-        }
-    }
-
-    @Override
-    public void run() {
-        try {
-            while (Tiempo.parqueAbierto()) {
-                if (!esperarPasajeros())
-                    return;
-
-                Tiempo.esperarMinutos(10 + random.nextInt(3));
-                if (!llegar()) {
-                    return;
-                }
-
-                Tiempo.esperarMinutos(10 + random.nextInt(3));
-
-                Tiempo.informar("Colectivo de tour volvio a buscar mas visitantes.");
-                lock.lock();
-                sePuedeSubir = true;
-                hayLugar.signalAll();
-                lock.unlock();
-            }
-            System.out.println("Colectivo de tour termina");
-
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         }
     }
 

@@ -1,8 +1,8 @@
 import java.util.Random;
 import java.util.concurrent.Semaphore;
 
-public class Snorkel implements Actividad {
-
+public class Snorkel {
+    // semaforos
     private static final int CANTIDAD_EQUIPOS = 10;
     private static final int CANTIDAD_ASISTENTES = 2;
 
@@ -16,46 +16,41 @@ public class Snorkel implements Actividad {
         this.asistentes = new Semaphore(CANTIDAD_ASISTENTES, true);
     }
 
-    private boolean solicitarEquipo(Visitante visitante) throws InterruptedException {
-        Tiempo.informar(visitante + " espera a que un asistente lo atienda.");
-        asistentes.acquire();
-        if (!Tiempo.actividadesAbiertas()) {
-            return false;
-        }
-        try {
-            Tiempo.informar(visitante + " esta siendo atendido por un asistente de snorkel.");
-            Tiempo.esperarMinutos(1 + random.nextInt(3));
-
-            if (equiposCompletos.availablePermits() == 0) {
-                Tiempo.informar(visitante + " espera a que haya equipo disponible.");
+    private boolean solicitarEquipo(String v) throws InterruptedException {
+        boolean equipoObtenido = false;
+        if (Reloj.actividadesAbiertas()) {
+            Reloj.informar(v + " espera a que un asistente lo atienda.");
+            asistentes.acquire();
+            try {
+                Reloj.informar(v + " esta siendo atendido por un asistente de snorkel.");
+                Reloj.esperarMinutos(1 + random.nextInt(3));
+                if (equiposCompletos.availablePermits() == 0) {
+                    Reloj.informar(v + " espera a que haya equipo disponible.");
+                }
+                equiposCompletos.acquire();
+                Reloj.informar(v + " recibió snorkel, salvavidas y patas de rana.");
+                equipoObtenido = true;
+            } finally {
+                asistentes.release();
             }
-            equiposCompletos.acquire();
-            if (!Tiempo.actividadesAbiertas()) {
-                equiposCompletos.release();
-                return false;
-            }
-            Tiempo.informar(visitante + " recibió snorkel, salvavidas y patas de rana.");
-            return true;
-        } finally {
-            asistentes.release();
         }
+        return equipoObtenido;
     }
 
-    private void devolverEquipo(Visitante visitante) {
+    private void devolverEquipo(String v) {
         equiposCompletos.release();
-        Tiempo.informar(visitante + " devolvió el equipo de snorkel.");
+        Reloj.informar(v + " devolvió el equipo de snorkel.");
     }
 
-    @Override
-    public void realizarActividad(Visitante visitante) throws InterruptedException {
-        if (!Tiempo.actividadesAbiertas()) {
-            return;
-        }
-        Tiempo.informar(visitante + " Va a hacer Snorkel");
-        if (solicitarEquipo(visitante)) {
-            Tiempo.informar(visitante + " realiza snorkel.");
-            Tiempo.esperarMinutos(10 + (random.nextInt(11)));
-            devolverEquipo(visitante);
+    public void realizarActividad() throws InterruptedException {
+        if (Reloj.actividadesAbiertas()) {
+            String v = Thread.currentThread().getName();
+            Reloj.informar(v + " Va a hacer Snorkel");
+            if (solicitarEquipo(v)) {
+                Reloj.informar(v + " realiza snorkel.");
+                Reloj.esperarMinutos(10 + (random.nextInt(11)));
+                devolverEquipo(v);
+            }
         }
     }
 

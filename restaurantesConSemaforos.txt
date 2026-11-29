@@ -1,0 +1,50 @@
+import java.util.Random;
+import java.util.concurrent.Semaphore;
+
+public class Restaurante {
+    // semaforos
+    private final String nombre;
+    private final int CAPACIDAD;
+    private final Semaphore sem_capacidad;
+    private final Random random = new Random();
+
+    public Restaurante(String nombre, int capacidad) {
+        this.nombre = nombre;
+        this.CAPACIDAD = capacidad;
+        this.sem_capacidad = new Semaphore(CAPACIDAD, true); // true para que obtengan los permisos en el orden en que
+                                                             // llegan
+    }
+
+    private void comer(String v, String comida) throws InterruptedException {
+        sem_capacidad.acquire();
+        Reloj.informar(v + " entra " + comida + " en " + nombre + ".");
+        if (Reloj.parqueAbierto()) {
+            try {
+                Reloj.informar(v + " come " + comida + " en " + nombre + ".");
+                Reloj.esperarMinutos(10 + random.nextInt(10));
+            } finally {
+                salir(v, comida);
+            }
+        } else {
+            Reloj.informar(v + "No pudo entrar en el " + nombre + " porque ya paso el horario de cierre del parque");
+        }
+    }
+
+    private void salir(String v, String comida) {
+        Reloj.informar(v + " terminó " + comida + " en " + nombre + ".");
+        sem_capacidad.release();
+    }
+
+    public void almorzar() throws InterruptedException {
+        String nomrbreVisitante = Thread.currentThread().getName();
+        Reloj.informar(nomrbreVisitante + " Va a almorzar a " + nombre);
+        comer(nomrbreVisitante, "almuerzo");
+    }
+
+    public void merendar() throws InterruptedException {
+        String nomrbreVisitante = Thread.currentThread().getName();
+        Reloj.informar(nomrbreVisitante + " Va a merendar a " + nombre);
+        comer(nomrbreVisitante, "merienda");
+    }
+
+}
