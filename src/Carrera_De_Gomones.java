@@ -56,13 +56,8 @@ public class Carrera_De_Gomones {
     public void viajarEnGomonIndividual(String v) throws InterruptedException {
 
         synchronized (this) {
-            while (gomonesIndividualesLibres <= 0 && Reloj.actividadesAbiertas()) {
+            while (gomonesIndividualesLibres <= 0) {
                 wait();
-            }
-            if (!Reloj.actividadesAbiertas()) {
-                Reloj.informar("Las actividades cerraron mientras " + v
-                        + " esperaba por un gomon inidividual. No pudo hacer la actividad");
-                return;
             }
             gomonesIndividualesLibres--;
         }
@@ -80,19 +75,16 @@ public class Carrera_De_Gomones {
     public void viajarEnGomonDoble(String v) throws InterruptedException {
         GomonDoble gomon = null;
         boolean emparejado = false;
+        boolean cambioAIndividual = false;
 
         synchronized (this) {
             if (gomonDobleParaEmparejar == null) {
-                // Buscar un gomón disponible para ser el primer visitante.
                 while (gomonesDoblesDisponibles.isEmpty() && Reloj.actividadesAbiertas()) {
                     this.wait();
                 }
                 if (!Reloj.actividadesAbiertas()) {
-                    Reloj.informar("Las actividades cerraron mientras " + v
-                            + " esperaba por un gomon doble. No pudo hacer la actividad");
-                    return;
-                }
-                if (gomonDobleParaEmparejar == null) { // sigue sin haber gomon para emparejar
+                    cambioAIndividual = true;
+                } else if (gomonDobleParaEmparejar == null) {
                     gomon = gomonesDoblesDisponibles.poll();
                     gomon.usarGomon(v, 1);
                     gomonDobleParaEmparejar = gomon;
@@ -100,15 +92,18 @@ public class Carrera_De_Gomones {
                     gomon = gomonDobleParaEmparejar;
                     gomon.usarGomon(v, 2);
                     gomonDobleParaEmparejar = null;
-                    emparejado = true; // caso del segundo visitante
+                    emparejado = true;
                 }
             } else {
-                // Hay un gomón esperando al segundo visitante.
                 gomon = gomonDobleParaEmparejar;
                 gomon.usarGomon(v, 2);
                 gomonDobleParaEmparejar = null;
                 emparejado = true;
             }
+        }
+        if (cambioAIndividual) {
+            viajarEnGomonIndividual(v);
+            return;
         }
 
         if (!emparejado) {
@@ -131,7 +126,6 @@ public class Carrera_De_Gomones {
             gomon.viajarEnGomon();
             gomon.dejarGomon();
         }
-
     }
 
     public void realizarActividad(String v, int nroBolso) throws InterruptedException {
